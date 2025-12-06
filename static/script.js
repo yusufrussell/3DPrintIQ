@@ -131,71 +131,45 @@ function setupSocketIO() {
 
         // Printer info from backend – single source of truth!
         socket.on("printer_update", (data) => {
-            // Uncomment to inspect raw data:
-            // console.log("📡 printer_update:", data);
-
-            if (!data || typeof data !== "object") return;
-
-            // Nozzle / filament temperature
-            if (data.nozzleTemp !== undefined && data.nozzleTemp !== null) {
-                const val = Number(data.nozzleTemp);
-                const el = document.getElementById("filament-temp");
-                if (el && !Number.isNaN(val)) {
-                    el.textContent = Math.round(val) + "°C";
-                }
+            
+            // Filament temp
+            if (data.nozzle_temp != null) {
+                document.getElementById("filament-temp").textContent =
+                    `${Math.round(data.nozzle_temp)}°C`;
             }
-
-            // Bed temperature
-            if (data.bedTemp0 !== undefined && data.bedTemp0 !== null) {
-                const val = Number(data.bedTemp0);
-                const el = document.getElementById("bed-temp");
-                if (el && !Number.isNaN(val)) {
-                    el.textContent = Math.round(val) + "°C";
-                }
+        
+            // Bed temp
+            if (data.bed_temp != null) {
+                document.getElementById("bed-temp").textContent =
+                    `${Math.round(data.bed_temp)}°C`;
             }
-
-            // Current layer (with optional total layer)
-            const layerEl = document.getElementById("current-layer");
-            if (layerEl && data.layer !== undefined && data.layer !== null) {
-                const curLayer = data.layer;
-                const totalLayer = data.TotalLayer;
-
-                if (totalLayer !== undefined && totalLayer !== null && totalLayer !== 0) {
-                    layerEl.textContent = `${curLayer} / ${totalLayer}`;
-                } else {
-                    // If total not reported or zero, only show current
-                    layerEl.textContent = String(curLayer);
-                }
+        
+            // Current layer
+            if (data.layer != null) {
+                document.getElementById("current-layer").textContent = data.layer;
             }
-
-            // Progress (0–100) if sent by printer
-            if (data.printProgress !== undefined && data.printProgress !== null) {
-                const progressVal = Math.max(
-                    0,
-                    Math.min(100, Number(data.printProgress) || 0)
-                );
-                const bar = document.getElementById("progress-fill");
-                const pct = document.getElementById("progress-percentage");
-                if (bar) bar.style.width = progressVal + "%";
-                if (pct) pct.textContent = progressVal + "%";
+        
+            // Time remaining
+            if (data.time_remaining != null) {
+                const minutes = Math.floor(data.time_remaining / 60);
+                document.getElementById("time-remaining").textContent =
+                    `${minutes}m`;
             }
-
-            // Time remaining (assuming printer sends seconds)
-            if (data.printLeftTime !== undefined && data.printLeftTime !== null) {
-                const sec = Number(data.printLeftTime) || 0;
-                const el = document.getElementById("time-remaining");
-                if (el) {
-                    const minutes = Math.floor(sec / 60);
-                    const hours = Math.floor(minutes / 60);
-                    const remMin = minutes % 60;
-                    if (hours > 0) {
-                        el.textContent = `${hours}h ${remMin}m`;
-                    } else {
-                        el.textContent = `${remMin}m`;
-                    }
-                }
+        
+            // Progress
+            if (data.printing) {
+                const pct = Math.round(data.flow || 0);
+                document.getElementById("progress-fill").style.width = pct + "%";
+                document.getElementById("progress-percentage").textContent = pct + "%";
+            } else {
+                // Not printing → disable UI
+                document.getElementById("progress-fill").style.width = "0%";
+                document.getElementById("progress-percentage").textContent = "-";
+                document.getElementById("current-layer").textContent = "-";
+                document.getElementById("time-remaining").textContent = "-";
             }
         });
+
 
         // When backend says "analyze_image" (e.g., new layer), run one-shot capture+analyze
         socket.on("analyze_image", (data) => {

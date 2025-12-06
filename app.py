@@ -106,7 +106,18 @@ class Printer():
                     self.cached_json.update(latest)
     
                     # Emit immediately
-                    socketio.emit("printer_update", self.cached_json)
+                    socketio.emit("printer_update", {
+                        "nozzle_temp": self.nozzle_temp,
+                        "bed_temp": self.bed_temp,
+                        "layer": self.layer,
+                        "time_remaining": self.time_remaining,
+                        "printing": self.printing,
+                        "paused": self.paused,
+                        "file": self.current_file,
+                        "flow": self.flow,
+                        "speed": self.speed
+                    })
+
     
                     # Detect layer change
                     if 'layer' in latest:
