@@ -131,44 +131,192 @@ function setupSocketIO() {
 
         // Printer info from backend – single source of truth!
         socket.on("printer_update", (data) => {
+            if (!data || typeof data !== "object") return;
+        
+            console.log("📡 printer_update:", data);
+        
+        // --- Nozzle / filament temperature with target + color ---
+        if (data.nozzle_temp != null) {
+            const el = document.getElementById("filament-temp");
+            if (el) {
+                const current = Number(data.nozzle_temp);
+                const target = data.target_nozzle_temp != null
+                    ? Number(data.target_nozzle_temp)
+                    : null;
             
-            // Filament temp
-            if (data.nozzle_temp != null) {
-                document.getElementById("filament-temp").textContent =
-                    `${Math.round(data.nozzle_temp)}°C`;
+                if (target != null && !Number.isNaN(target)) {
+                    const diff = target - current;
+                    const THRESHOLD = 3;
+                
+                    // SPECIAL CASE: cooling to 0 → only show current + green dot
+                    if (target === 0) {
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#2ecc71; font-weight:bold;">○</span>`;
+                    }
+                    else if (Math.abs(diff) <= THRESHOLD) {
+                        // Within tolerance → only show current temp
+                        el.textContent = `${Math.round(current)}°C`;
+                    }
+                    else if (diff > 0) {
+                        // Heating
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#e74c3c; font-weight:bold;">↑</span> 
+                            <span style="color:#e74c3c; font-weight:bold;">${Math.round(target)}°C</span>`;
+                    }
+                    else {
+                        // Cooling (non-zero target)
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#6da2f7; font-weight:bold;">↓</span> 
+                            <span style="color:#6da2f7; font-weight:bold;">${Math.round(target)}°C</span>`;
+                    }
+                } else {
+                    el.textContent = `${Math.round(current)}°C`;
+                }
+            }
+        }
+
+        // --- Bed temperature with target + color ---
+        if (data.bed_temp != null) {
+            const el = document.getElementById("bed-temp");
+            if (el) {
+                const current = Number(data.bed_temp);
+                const target = data.target_bed_temp != null
+                    ? Number(data.target_bed_temp)
+                    : null;
+            
+                if (target != null && !Number.isNaN(target)) {
+                    const diff = target - current;
+                    const THRESHOLD = 5;
+                
+                    // SPECIAL CASE: target = 0 → just show current + green dot
+                    if (target === 0) {
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#2ecc71; font-weight:bold;">○</span>`;
+                    }
+                    else if (Math.abs(diff) <= THRESHOLD) {
+                        el.textContent = `${Math.round(current)}°C`;
+                    }
+                    else if (diff > 0) {
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#e74c3c; font-weight:bold;">↑</span> 
+                            <span style="color:#e74c3c; font-weight:bold;">${Math.round(target)}°C</span>`;
+                    }
+                    else {
+                        el.innerHTML = `${Math.round(current)}°C 
+                            <span style="color:#6da2f7; font-weight:bold;">↓</span> 
+                            <span style="color:#6da2f7; font-weight:bold;">${Math.round(target)}°C</span>`;
+                    }
+                } else {
+                    el.textContent = `${Math.round(current)}°C`;
+                }
+            }
+        }
+        
+            const layerEl = document.getElementById("current-layer");
+            const timeEl  = document.getElementById("time-remaining");
+            const barEl   = document.getElementById("progress-fill");
+            const pctEl   = document.getElementById("progress-percentage");
+        
+            // 🔍 Detect if a job looks active WITHOUT trusting `printing`
+            const hasLayer   = data.layer != null && Number(data.layer) > 0;
+            const hasTimeRem = data.time_remaining != null && Number(data.time_remaining) > 0;
+            const hasFile    = data.file && String(data.file).trim() !== "";
+        
+            const jobActive = hasLayer || hasTimeRem || hasFile;
+        
+            // --- Layer ---
+            if (layerEl) {
+                if (jobActive && data.layer != null) {
+                    layerEl.textContent = String(data.layer);
+                } else {
+                    layerEl.textContent = "-";
+                }
             }
         
-            // Bed temp
-            if (data.bed_temp != null) {
-                document.getElementById("bed-temp").textContent =
-                    `${Math.round(data.bed_temp)}°C`;
+            // --- Time remaining (seconds -> h/m) ---
+            if (timeEl) {
+                if (jobActive && data.time_remaining != null) {
+                    const sec = Number(data.time_remaining) || 0;
+                    const minutes = Math.floor(sec / 60);
+                    const hours = Math.floor(minutes / 60);
+                    const remMin = minutes % 60;
+                    if (hours > 0) {
+                        timeEl.textContent = `${hours}h ${remMin}m`;
+                    } else {
+                        timeEl.textContent = `${remMin}m`;
+                    }
+                } else {
+                    timeEl.textContent = "-";
+                }
             }
         
-            // Current layer
-            if (data.layer != null) {
-                document.getElementById("current-layer").textContent = data.layer;
+            // --- Progress ---
+            if (barEl && pctEl) {
+                let progress = null;
+            
+                // Prefer server-calculated progress if present
+                if (data.progress != null) {
+                    progress = Number(data.progress);
+                } else if (data.time_elapsed != null && data.time_remaining != null) {
+                    // Fallback: compute here
+                    const tElapsed = Number(data.time_elapsed) || 0;
+                    const tLeft    = Number(data.time_remaining) || 0;
+                    const total    = tElapsed + tLeft;
+                    if (total > 0) {
+                        progress = (tElapsed / total) * 100;
+                    }
+                }
+            
+                if (jobActive && progress != null && !Number.isNaN(progress)) {
+                    const p = Math.max(0, Math.min(100, Math.round(progress)));
+                    barEl.style.width = p + "%";
+                    pctEl.textContent = p + "%";
+                } else {
+                    barEl.style.width = "0%";
+                    pctEl.textContent = "-";
+                }
             }
-        
-            // Time remaining
-            if (data.time_remaining != null) {
-                const minutes = Math.floor(data.time_remaining / 60);
-                document.getElementById("time-remaining").textContent =
-                    `${minutes}m`;
-            }
-        
-            // Progress
-            if (data.printing) {
-                const pct = Math.round(data.flow || 0);
-                document.getElementById("progress-fill").style.width = pct + "%";
-                document.getElementById("progress-percentage").textContent = pct + "%";
+            
+            // --- Time Elapsed (show hours, minutes, seconds) ---
+            if (data.time_elapsed != null) {
+                const t = Number(data.time_elapsed) || 0;
+            
+                const hours = Math.floor(t / 3600);
+                const minutes = Math.floor((t % 3600) / 60);
+                const seconds = Math.floor(t % 60);
+            
+                const el = document.getElementById("time-elapsed");
+            
+                if (hours > 0) {
+                    el.textContent = `${hours}h ${minutes}m ${seconds}s`;
+                } else if (minutes > 0) {
+                    el.textContent = `${minutes}m ${seconds}s`;
+                } else {
+                    el.textContent = `${seconds}s`;
+                }
             } else {
-                // Not printing → disable UI
-                document.getElementById("progress-fill").style.width = "0%";
-                document.getElementById("progress-percentage").textContent = "-";
-                document.getElementById("current-layer").textContent = "-";
-                document.getElementById("time-remaining").textContent = "-";
+                document.getElementById("time-elapsed").textContent = "--";
             }
+            // --- Current file name (left of time elapsed) ---
+            const fileEl = document.getElementById("current-file");
+            if (fileEl) {
+                if (jobActive && data.file) {
+                    // Get just the file name, not the full path
+                    let raw = String(data.file);
+                    let name = raw.split(/[\\/]/).pop();         // handles / and \
+                
+                    // Optional: strip extension like .gcode, .gc, etc.
+                    name = name.replace(/\.[^/.]+$/, "");
+                
+                    fileEl.textContent = name;
+                } else {
+                    fileEl.textContent = "No file";
+                }
+            }
+
         });
+
+
 
 
         // When backend says "analyze_image" (e.g., new layer), run one-shot capture+analyze

@@ -82,55 +82,65 @@ class Printer():
     async def update_loop(self):
         global ws_connected
         prev_layer = -1
-    
-        # Make WebSocket non-blocking
-        ws.settimeout(0.05)  
-    
+
+        ws.settimeout(0.05)
+
         while ws_connected:
             try:
-                # Always request new info
                 msg = {"id": 1, "method": "printer.info", "params": {}}
                 ws.send(json.dumps(msg))
-    
+
                 latest = None
-    
-                # Drain ALL queued messages, keep only the newest one
                 while True:
                     try:
                         raw = ws.recv()
                         latest = json.loads(raw)
                     except websocket.WebSocketTimeoutException:
-                        break   # no more data to read
-                    
+                        break
+
                 if latest:
                     self.cached_json.update(latest)
-    
-                    # Emit immediately
+
+                    # --- REAL PROGRESS, if possible ---
+                    progress_pct = None
+                    try:
+                        t_elapsed = self.time_elapsed or 0   # printJobTime
+                        t_left = self.time_remaining or 0   # printLeftTime
+                        total = t_elapsed + t_left
+                        if total > 0:
+                            progress_pct = int(100 * t_elapsed / total)
+                    except Exception:
+                        progress_pct = None
+
+                    # Emit to browser
                     socketio.emit("printer_update", {
                         "nozzle_temp": self.nozzle_temp,
                         "bed_temp": self.bed_temp,
+                        "target_nozzle_temp": self.target_nozzle_temp,
+                        "target_bed_temp": self.target_bed_temp,
                         "layer": self.layer,
-                        "time_remaining": self.time_remaining,
+                        "time_remaining": self.time_remaining,   # seconds
+                        "time_elapsed": self.time_elapsed,       # seconds
                         "printing": self.printing,
                         "paused": self.paused,
                         "file": self.current_file,
                         "flow": self.flow,
-                        "speed": self.speed
+                        "speed": self.speed,
+                        "progress": progress_pct,                # 0–100 or null
                     })
 
-    
-                    # Detect layer change
+                    # Layer-change trigger
                     if 'layer' in latest:
                         layer = latest['layer']
                         if layer != prev_layer and layer != 0:
                             socketio.emit("analyze_image", {"layer": layer})
                             prev_layer = layer
-    
+
             except Exception as e:
                 print("update_loop error:", e)
                 ws_connected = False
-    
-            await asyncio.sleep(0.05)  # MUCH faster loop (20 FPS)
+
+            await asyncio.sleep(0.05)
 
 
 
@@ -181,6 +191,15 @@ class Printer():
     @property
     def speed(self):
         return self.cached_json.get('realTimeSpeed')
+    
+    @property
+    def target_nozzle_temp(self):
+        return self.cached_json.get("targetNozzleTemp")
+
+    @property
+    def target_bed_temp(self):
+        return self.cached_json.get("targetBedTemp0")
+
 
 
 printer_ip = '192.168.1.130'
@@ -369,6 +388,10 @@ def process_image():
     except Exception as e:
         app.logger.error(f"An error occurred: {e}")
         return jsonify({"error": str(e)}), 500
+
+@app.route("/json")
+def show_json():
+    return jsonify(printer.cached_json)
 
 # Clear session route
 @app.route("/clear_session", methods=["GET"])
