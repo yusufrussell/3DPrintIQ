@@ -181,6 +181,30 @@ body {
     width: 67%;
 }
 
+.progress-elapsed {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.current-file {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #ffffff;         /* gray */
+    max-width: 70%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis; /* truncate long paths nicely */
+}
+
+.time-elapsed {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: #ffffff; /* white */
+    opacity: 0.85;
+}
+
 .vitals-panel {
     background-color: #1f1f1f;
     border: 1px solid #3f3f3f;
